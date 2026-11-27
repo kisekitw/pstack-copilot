@@ -45,8 +45,8 @@ jobs:
           ./install.sh project "$proj"   # re-run must be idempotent
           test "$(grep -c 'pstack-copilot:begin' "$proj/.github/copilot-instructions.md")" = 1
           grep -q 'Existing rule.' "$proj/.github/copilot-instructions.md"
-          test "$(ls "$proj/.github/skills" | wc -l)" = "$(ls .github/skills | wc -l)"
-          test "$(ls "$proj/.github/agents" | wc -l)" = "$(ls .github/agents | wc -l)"
+          test "$(find "$proj/.github/skills" -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)" = "$(find .github/skills -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)"
+          test "$(find "$proj/.github/agents" -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)" = "$(find .github/agents -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)"
           test -f "$proj/.github/pstack-models.md"
           test -f "$proj/.github/instructions/pstack-typescript.instructions.md"
           diff -r .github/skills "$proj/.github/skills"
