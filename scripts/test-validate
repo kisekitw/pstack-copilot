@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Prove scripts/validate catches what it claims to: inject one fault per case into a
+# scratch copy of the repo and require the matching error.
+set -uo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+fail=0
+case_() {  # name, expected error regex, shell snippet run inside the copy
+  tmp=$(mktemp -d); cp -R "$root/." "$tmp/"; rm -rf "$tmp/.git"
+  (cd "$tmp" && eval "$3")
+  out=$(cd "$tmp" && python3 scripts/validate 2>&1); code=$?
+  if [ $code -ne 0 ] && grep -Eq "$2" <<<"$out"; then echo "ok    $1"
+  else echo "FAIL  $1 (exit $code)"; echo "$out" | tail -5; fail=1; fi
+  rm -rf "$tmp"
+}
+case_ "skill name != folder"      "does not match folder"            "sed -i 's/^name: tdd$/name: tdd-x/' .github/skills/tdd/SKILL.md"
+case_ "description > 1024 chars"  "max 1024"                         "python3 -c \"p='.github/skills/tdd/SKILL.md';s=open(p).read();open(p,'w').write(s.replace('description: ','description: '+'x'*1100,1))\""
+case_ "invalid YAML"              "invalid YAML"                     "sed -i '2s/.*/name: [broken/' .github/skills/tdd/SKILL.md"
+case_ "undocumented skill field"  "not documented"                   "sed -i '2a icon: crown' .github/skills/tdd/SKILL.md"
+case_ "Local-only agent field"    "does not accept: \\['handoffs'\\]" "sed -i '2a handoffs: []' .github/agents/pstack-worker.agent.md"
+case_ "unknown agent field"       "not in the VS Code custom agent"  "sed -i '2a is_background: true' .github/agents/pstack-worker.agent.md"
+case_ "bad tool name"             "is not a Copilot alias"           "sed -i \"s/tools: \\['read'/tools: ['Read File'/\" .github/agents/pstack-worker.agent.md"
+case_ "leftover Task field"       "Cursor-only name \\(task-tool\\)"  "echo 'Spawn with subagent_type: generalPurpose.' >> .github/skills/tdd/SKILL.md"
+case_ "leftover .cursor path"     "Cursor-only name \\(cursor-path\\)" "echo 'Write .cursor/skills/x/SKILL.md' >> .github/skills/tdd/SKILL.md"
+case_ "leftover model slug"       "cursor-model-slug"                "echo 'Use claude-opus-5-5-xhigh-fast.' >> .github/skills/tdd/SKILL.md"
+case_ "stale allowlist entry"     "matches nothing"                  "printf -- '- path: nowhere.md\n  term: loop\n  reason: test\n' >> port/allowlist.yml"
+case_ "broken relative link"      "does not resolve"                 "echo 'See [x](../nope/SKILL.md).' >> .github/skills/tdd/SKILL.md"
+case_ "roles file names no agent" "is not a custom agent"            "sed -i 's/^swarm workers: .*/swarm workers: ghost-agent/' .github/pstack-models.md"
+case_ "LICENSE attribution gone"  "LICENSE lacks"                    "sed -i 's/Lauren Tan/Someone/' LICENSE"
+exit $fail

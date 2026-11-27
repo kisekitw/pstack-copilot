@@ -1,0 +1,53 @@
+name: validate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Lint this workflow (actionlint)
+        run: |
+          curl -sSL https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz | tar xz actionlint
+          ./actionlint -color
+
+      - name: Install validator dependencies
+        run: pip install pyyaml skills-ref
+
+      - name: Validate skills, agents, instructions, roles, Cursor leftovers, links, license
+        run: python3 scripts/validate --strict
+
+      - name: Validator catches injected faults
+        run: scripts/test-validate
+
+      - name: Ported skills match a fresh port of the pinned upstream commit
+        run: python3 port/port.py --check
+
+      - name: install.sh smoke test (project and user scope)
+        run: |
+          set -euo pipefail
+          bash -n install.sh
+          proj=$(mktemp -d)
+          mkdir -p "$proj/.github" && printf 'Existing rule.\n' > "$proj/.github/copilot-instructions.md"
+          ./install.sh project "$proj" --with-ts-instructions
+          ./install.sh project "$proj"   # re-run must be idempotent
+          test "$(grep -c 'pstack-copilot:begin' "$proj/.github/copilot-instructions.md")" = 1
+          grep -q 'Existing rule.' "$proj/.github/copilot-instructions.md"
+          test "$(ls "$proj/.github/skills" | wc -l)" = "$(ls .github/skills | wc -l)"
+          test "$(ls "$proj/.github/agents" | wc -l)" = "$(ls .github/agents | wc -l)"
+          test -f "$proj/.github/pstack-models.md"
+          test -f "$proj/.github/instructions/pstack-typescript.instructions.md"
+          diff -r .github/skills "$proj/.github/skills"
+          HOME=$(mktemp -d) ./install.sh user

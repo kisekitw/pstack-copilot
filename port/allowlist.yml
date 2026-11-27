@@ -1,0 +1,26 @@
+# Cursor-only names that stay in the port on purpose. scripts/validate fails on any
+# Cursor-only name that is neither listed here nor on a line that says "Cursor-only",
+# and on any entry here that no longer matches anything.
+
+- path: .github/skills/poteto-mode/references/bugbot-triage.md
+  term: bugbot
+  reason: >-
+    Bugbot is a GitHub PR review bot. Its comments are ordinary PR review threads, so this
+    triage guide applies unchanged in VS Code Copilot (and to Copilot code review comments).
+    The adapter skill says so.
+- path: .github/skills/poteto-mode/playbooks/babysit.md
+  term: bugbot
+  reason: Same as bugbot-triage.md. Babysit triages review-bot threads on the PR itself.
+- path: .github/skills/poteto-mode/scripts/watch-pr/*
+  term: bugbot
+  reason: >-
+    Upstream TypeScript reads review-bot authors and pass counts from the GitHub API. It is data
+    handling, not a Cursor dependency, and works the same from a VS Code terminal.
+- path: .github/skills/poteto-mode/scripts/worktree-audit.sh
+  term: cursor-path
+  reason: >-
+    Upstream script reads Cursor transcripts only for its LAST_CHAT column and skips them when the
+    folder is missing (checked: it prints "-" and exits 0). The worktree-cleanup playbook notes this.
+- path: .github/skills/poteto-mode/scripts/worktree-audit.sh
+  term: cursor-feature
+  reason: Same line as the cursor-path entry (the agent-transcripts folder name).
