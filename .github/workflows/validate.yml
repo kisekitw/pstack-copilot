@@ -26,7 +26,7 @@ jobs:
       - name: Install validator dependencies
         run: pip install pyyaml skills-ref
 
-      - name: Validate skills, agents, instructions, roles, Cursor leftovers, links, license
+      - name: Validate skills, agents, rules, roles, leftovers, links, license
         run: python3 scripts/validate --strict
 
       - name: Validator catches injected faults
@@ -35,19 +35,27 @@ jobs:
       - name: Ported skills match a fresh port of the pinned upstream commit
         run: python3 port/port.py --check
 
-      - name: install.sh smoke test (project and user scope)
+      - name: install.sh smoke test (project, user, CRLF SKILLS.txt)
         run: |
           set -euo pipefail
           bash -n install.sh
           proj=$(mktemp -d)
-          mkdir -p "$proj/.github" && printf 'Existing rule.\n' > "$proj/.github/copilot-instructions.md"
+          printf 'Existing rule.\n' > "$proj/CLAUDE.md"
           ./install.sh project "$proj" --with-ts-instructions
-          ./install.sh project "$proj"   # re-run must be idempotent
-          test "$(grep -c 'pstack-copilot:begin' "$proj/.github/copilot-instructions.md")" = 1
-          grep -q 'Existing rule.' "$proj/.github/copilot-instructions.md"
-          test "$(find "$proj/.github/skills" -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)" = "$(find .github/skills -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)"
-          test "$(find "$proj/.github/agents" -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)" = "$(find .github/agents -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)"
-          test -f "$proj/.github/pstack-models.md"
-          test -f "$proj/.github/instructions/pstack-typescript.instructions.md"
-          diff -r .github/skills "$proj/.github/skills"
+          ./install.sh project "$proj"
+          test "$(grep -c 'pstack-claude:begin' "$proj/CLAUDE.md")" = 1
+          grep -q 'Existing rule.' "$proj/CLAUDE.md"
+          test "$(find "$proj/.claude/skills" -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)" = "$(find .claude/skills -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)"
+          test "$(find "$proj/.claude/agents" -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)" = "$(find .claude/agents -mindepth 1 -maxdepth 1 ! -name '.*' | wc -l)"
+          test -f "$proj/.claude/pstack-models.md"
+          test -f "$proj/.claude/rules/pstack-typescript.md"
+          diff -r .claude/skills "$proj/.claude/skills"
+          # A CRLF SKILLS.txt must still install real folder names.
+          crlf=$(mktemp -d)
+          cp -a . "$crlf/"
+          python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.write_bytes(p.read_bytes().replace(b"\n", b"\r\n"))' "$crlf/port/SKILLS.txt"
+          proj2=$(mktemp -d)
+          (cd "$crlf" && ./install.sh project "$proj2")
+          test -d "$proj2/.claude/skills/poteto-mode"
+          test ! -d "$proj2/.claude/skills/$(printf 'poteto-mode\r')"
           HOME=$(mktemp -d) ./install.sh user

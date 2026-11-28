@@ -2,17 +2,15 @@
 # A CRLF port/SKILLS.txt makes install.sh look up skill directories that do not exist.
 * text=auto eol=lf
 
-# Shell entry points with no extension. text=auto already treats these as text;
-# pin them so a later heuristic cannot check them out as CRLF.
+# Shell entry points with no extension.
 install.sh text eol=lf
 scripts/validate text eol=lf
 scripts/test-validate text eol=lf
-.github/skills/statechart/scripts/statechart text eol=lf
-.github/skills/poteto-mode/scripts/watch-pr/watch-pr text eol=lf
+.claude/skills/statechart/scripts/statechart text eol=lf
+.claude/skills/poteto-mode/scripts/watch-pr/watch-pr text eol=lf
 
 # Shell scripts with an extension, including worktree-audit.sh.
 *.sh text eol=lf
 
-# Lockfiles in this tree (bun.lock) are JSON text, not binary.
-# No image or other binary files are tracked.
+# Lockfiles in this tree are JSON text, not binary.
 *.lock text eol=lf

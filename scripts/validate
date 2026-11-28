@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
-"""Validate the pstack VS Code Copilot port.
+"""Validate the pstack Claude Code port.
 
 Checks
-  1. skills     every .github/skills/*/SKILL.md: YAML frontmatter, name == folder,
-                name/description limits, only fields VS Code or the Agent Skills spec document,
+  1. skills     every .claude/skills/*/SKILL.md: YAML frontmatter, name == folder,
+                name/description limits, only fields Claude Code or the Agent Skills spec document,
                 plus the official Agent Skills reference validator (skills-ref) when installed
-  2. agents     every .github/agents/*.agent.md: YAML frontmatter, only fields the VS Code
-                custom agent reference documents for the Copilot harness, valid tool names
-  3. instructions  *.instructions.md: only documented fields
-  4. roles      .github/pstack-models.md: known roles, every agent exists
+  2. agents     every .claude/agents/*.md: YAML frontmatter, only fields the Claude Code
+                subagent reference documents, valid tool names
+  3. rules      .claude/rules and templates/rules: only the documented `paths` field
+  4. roles      .claude/pstack-models.md: known roles, every agent exists
   5. cursor     no Cursor-only names left, unless the line says "Cursor-only" or
                 port/allowlist.yml lists it with a reason (stale allowlist entries fail too)
-  6. links      every relative Markdown link and backticked relative file reference resolves
-  7. license    upstream MIT LICENSE and attribution kept
+  6. copilot    no VS Code Copilot port leftovers (.github/skills, copilot-instructions,
+                runSubagent, the `todo` tool, reasoning-effort, and the rest)
+  7. commands   this port does not generate .claude/commands wrappers
+  8. links      every relative Markdown link and backticked relative file reference resolves
+  9. license    upstream MIT LICENSE and attribution kept
+ 10. eol        no CR bytes in the payload (install.sh and .gitattributes are the other half)
 
 Usage: scripts/validate [--strict]   (--strict: a missing skills-ref is an error, as in CI)
 Exit code 0 means clean.
@@ -27,46 +31,68 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-GH = ROOT / ".github"
+CLAUDE = ROOT / ".claude"
 STRICT = "--strict" in sys.argv
 
-# --- documented fields ---------------------------------------------------------------
-# VS Code "Use Agent Skills" > SKILL.md file format (header table).
-VSCODE_SKILL_FIELDS = {"name", "description", "argument-hint", "user-invocable",
-                       "disable-model-invocation", "context"}
-# agentskills.io specification > frontmatter.
+# Claude Code skill frontmatter (https://code.claude.com/docs/en/skills).
+CLAUDE_SKILL_FIELDS = {
+    "name", "description", "when_to_use", "argument-hint", "arguments",
+    "disable-model-invocation", "user-invocable", "allowed-tools", "disallowed-tools",
+    "model", "effort", "context", "agent", "background", "hooks", "paths",
+    "shell", "metadata", "license", "compatibility",
+}
+# agentskills.io specification. skills-ref accepts only these.
 SPEC_SKILL_FIELDS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
-# VS Code "Custom agent file reference" > Header fields, minus the ones it says the
-# Copilot schema does not accept (handoffs, agents, argument-hint, advancedOptions)
-# and the deprecated `infer`.
-COPILOT_AGENT_FIELDS = {"name", "description", "tools", "model", "model-policy", "reasoning-effort",
-                        "skills", "deferred-tool-loading", "strict-tools-list",
-                        "include-custom-instructions", "github", "user-invocable",
-                        "disable-model-invocation", "target", "mcp-servers", "hooks"}
-COPILOT_AGENT_REJECTED = {"handoffs", "agents", "argument-hint", "advancedOptions", "infer"}
-COPILOT_TOOL_ALIASES = {"execute", "read", "edit", "search", "agent", "web", "todo", "*"}
-INSTRUCTION_FIELDS = {"name", "description", "applyTo"}
+# https://code.claude.com/docs/en/sub-agents frontmatter reference.
+CLAUDE_AGENT_FIELDS = {
+    "name", "description", "tools", "disallowedTools", "model", "permissionMode",
+    "maxTurns", "autoCompactWindow", "skills", "mcpServers", "hooks", "memory",
+    "background", "effort", "isolation", "color", "initialPrompt", "omitClaudeMd",
+    "experimental",
+}
+# https://code.claude.com/docs/en/tools-reference tool table, plus names the same page uses.
+CLAUDE_TOOLS = {
+    "Agent", "Artifact", "AskUserQuestion", "Bash", "CronCreate", "CronDelete", "CronList",
+    "Edit", "EndConversation", "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree",
+    "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "ListPlugins", "ListSkills", "LSP",
+    "Monitor", "NotebookEdit", "PowerShell", "propose_skills", "PushNotification", "Read",
+    "ReadMcpResourceTool", "RemoteTrigger", "REPL", "ReportFindings", "ScheduleWakeup",
+    "SearchPlugins", "SearchSkills", "SendFeedback", "SendMessage", "SendUserFile",
+    "ShareOnboardingGuide", "Skill", "SubagentHandback", "SuggestPluginInstall", "SuggestSkills",
+    "TaskCreate", "TaskGet", "TaskList", "TaskOutput", "TaskStop", "TaskUpdate", "TodoWrite",
+    "ToolSearch", "WaitForMcpServers", "WebFetch", "WebSearch", "Workflow", "Write",
+}
+EFFORT = {"low", "medium", "high", "xhigh", "max"}
+MODEL_ALIASES = {"sonnet", "opus", "haiku", "fable", "inherit"}
+PERMISSION_MODES = {"default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "plan", "manual"}
+COLORS = {"red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"}
 NAME_RX = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 ROLES = {"feature, refactoring", "bug-fix", "perf-issue", "hillclimb", "judgment and prose",
          "arena runners", "arena cross-judge pool", "swarm workers", "interrogate reviewers"}
 ROLE_ALIASES = {"inherit-parent", "auto"}
 
-# --- Cursor-only names -----------------------------------------------------------------
+# Cursor-only names. `/loop` is NOT here: Claude Code documents its own /loop.
+# `subagent_type` is NOT here: the Agent tool requires it.
 CURSOR_TERMS = {
     "cursor-path": r"(?<![\w-])~?/?\.cursor(/|-plugin)|\.mdc\b",
     "cursor-word": r"\bCursor(?:'s)?\b",
-    "task-tool": r"\bTask\b|subagent_type|generalPurpose|run_in_background|cloud_base_branch|is_background|readonly: true|environment: \"(?:cloud|local)\"",
+    "task-tool": r"\bTask\b|generalPurpose|run_in_background|cloud_base_branch|is_background|readonly: true|environment: \"(?:cloud|local)\"",
     "ask-question": r"\bAskQuestion\b",
-    "loop": r"(?<![\w/])/loop\b",
     "bugbot": r"(?i)\bbug ?bot",
     "team-kit": r"cursor-team-kit|\bdeslop\b|\bcontrol-(?:ui|cli)\b",
-    "cursor-feature": r"Custom Mode|Plan Mode|(?<![\w-])Automations?(?![\w-])|create-skill|agent-transcripts|cloud[- ]agent|Project worker",
+    "cursor-feature": r"Custom Mode|Plan Mode|(?<![\w-])Automations?(?![\w-])|create-skill|agent-transcripts|cloud[- ]agent|Project worker|\bcanvas\b",
     "grok-bot": r"Grok Bot|\bupdate_state\b|\bSendToUser\b|api2\.cursor\.sh",
     "cursor-model-slug": r"\b(?:claude|gemini|grok|gpt)-[a-z0-9.-]*?(?:xhigh|high|medium|low)(?:-fast)?\b",
 }
+# Leftovers from the VS Code Copilot port. These must not survive in the Claude payload.
+COPILOT_TERMS = {
+    "copilot-path": r"\.github/(?:skills|agents|instructions)|~/?\.copilot\b|copilot-instructions|pstack-copilot",
+    "copilot-tool": r"runSubagent|vscode/askQuestions|reasoning-effort|(?<![\w-])`todo`(?![\w-])",
+    "copilot-ui": r"Chat: Open Customizations|Chat: Export Chat|agents dropdown|\bVS Code Copilot\b|\bGitHub Copilot\b",
+}
 MARKER = "Cursor-only"
-SCAN_EXCLUDE = ["skills/pstack-copilot-adapter/*"]  # the mapping itself, by design
+SCAN_EXCLUDE = ["skills/pstack-claude-adapter/*"]
 TEXT_EXT = {".md", ".sh", ".ts", ".js", ".json", ".yml", ".yaml", ".txt", ".mmd", ".cfg", ".tla", ""}
 
 errors: list[str] = []
@@ -103,10 +129,20 @@ def frontmatter(path: Path, section: str, required: bool = True):
     return data, text[end + 4:]
 
 
+def as_list(value):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return [p.strip() for p in re.split(r"[,\s]+", value) if p.strip()]
+    if isinstance(value, list):
+        return value
+    return value
+
+
 # 1. skills ------------------------------------------------------------------------------
 def check_skills() -> None:
     try:
-        from skills_ref.validator import validate_metadata  # official reference validator
+        from skills_ref.validator import validate_metadata
     except ImportError:
         validate_metadata = None
         if STRICT:
@@ -114,7 +150,7 @@ def check_skills() -> None:
         else:
             warnings.append("[skills] skills-ref not installed; official spec check skipped")
     seen = {}
-    dirs = sorted(p for p in (GH / "skills").iterdir() if p.is_dir())
+    dirs = sorted(p for p in (CLAUDE / "skills").iterdir() if p.is_dir())
     for d in dirs:
         f = d / "SKILL.md"
         if not f.exists():
@@ -127,7 +163,7 @@ def check_skills() -> None:
         if not isinstance(name, str) or not NAME_RX.match(name) or len(name) > 64:
             err("skills", f"{rel(f)}: name {name!r} must be 1-64 chars of a-z, 0-9 and single hyphens")
         if name != d.name:
-            err("skills", f"{rel(f)}: name {name!r} does not match folder {d.name!r} (VS Code will not load it)")
+            err("skills", f"{rel(f)}: name {name!r} does not match folder {d.name!r} (both would be slash commands)")
         if name in seen:
             err("skills", f"{rel(f)}: duplicate name, also {seen[name]}")
         seen[name] = rel(f)
@@ -135,9 +171,12 @@ def check_skills() -> None:
             err("skills", f"{rel(f)}: description missing")
         elif len(desc) > 1024:
             err("skills", f"{rel(f)}: description is {len(desc)} chars (max 1024)")
-        extra = set(fm) - VSCODE_SKILL_FIELDS - SPEC_SKILL_FIELDS
+        extra_when = fm.get("when_to_use") or ""
+        if isinstance(desc, str) and isinstance(extra_when, str) and len(desc) + len(extra_when) > 1536:
+            warnings.append(f"[skills] {rel(f)}: description + when_to_use is {len(desc) + len(extra_when)} chars (Claude Code truncates the listing at 1536)")
+        extra = set(fm) - CLAUDE_SKILL_FIELDS
         if extra:
-            err("skills", f"{rel(f)}: fields not documented by VS Code or the Agent Skills spec: {sorted(extra)}")
+            err("skills", f"{rel(f)}: fields not documented by Claude Code: {sorted(extra)}")
         for k in ("user-invocable", "disable-model-invocation"):
             if k in fm and not isinstance(fm[k], bool):
                 err("skills", f"{rel(f)}: {k} must be true or false")
@@ -145,90 +184,102 @@ def check_skills() -> None:
             err("skills", f"{rel(f)}: both user-invocable: false and disable-model-invocation: true (skill is unusable)")
         if "context" in fm and fm["context"] != "fork":
             err("skills", f"{rel(f)}: context must be 'fork'")
+        if "effort" in fm and fm["effort"] not in EFFORT:
+            err("skills", f"{rel(f)}: effort must be one of {sorted(EFFORT)}")
+        if "shell" in fm and fm["shell"] not in ("bash", "powershell"):
+            err("skills", f"{rel(f)}: shell must be bash or powershell")
         if not body.strip():
             err("skills", f"{rel(f)}: empty body")
         if body.count("\n") > 500:
             warnings.append(f"[skills] {rel(f)}: body over 500 lines (spec recommendation)")
         if validate_metadata:
-            spec_only = {k: v for k, v in fm.items() if k not in VSCODE_SKILL_FIELDS - SPEC_SKILL_FIELDS}
+            spec_only = {k: v for k, v in fm.items() if k in SPEC_SKILL_FIELDS}
             for problem in validate_metadata(spec_only, d):
                 err("skills", f"{rel(f)}: skills-ref: {problem}")
     counts["skills"] = len(dirs)
 
 
+def tool_names(value, path: Path, section: str, field: str) -> None:
+    items = as_list(value)
+    if items is None:
+        return
+    if not isinstance(items, list) or not all(isinstance(t, str) for t in items):
+        err(section, f"{rel(path)}: {field} must be a string or list of strings")
+        return
+    for t in items:
+        base = t.split("(", 1)[0].strip()
+        if base not in CLAUDE_TOOLS:
+            err(section, f"{rel(path)}: tool {t!r} is not a Claude Code tool name")
+
+
 # 2. agents ------------------------------------------------------------------------------
 def check_agents() -> set[str]:
     names = set()
-    files = sorted((GH / "agents").glob("*.agent.md"))
+    files = sorted((CLAUDE / "agents").glob("*.md"))
     for f in files:
         fm, body = frontmatter(f, "agents")
         if fm is None:
             continue
-        bad = set(fm) & COPILOT_AGENT_REJECTED
-        if bad:
-            err("agents", f"{rel(f)}: fields the Copilot harness does not accept: {sorted(bad)}")
-        unknown = set(fm) - COPILOT_AGENT_FIELDS - COPILOT_AGENT_REJECTED
+        unknown = set(fm) - CLAUDE_AGENT_FIELDS
         if unknown:
-            err("agents", f"{rel(f)}: fields not in the VS Code custom agent reference: {sorted(unknown)}")
-        if not isinstance(fm.get("description"), str) or not fm["description"].strip():
-            err("agents", f"{rel(f)}: description is required by the Copilot schema")
-        name = fm.get("name", f.name[: -len(".agent.md")])
-        if not isinstance(name, str) or not name.strip():
-            err("agents", f"{rel(f)}: name must be a string")
-        if name in names:
-            err("agents", f"{rel(f)}: duplicate agent name {name!r}")
-        names.add(name)
-        tools = fm.get("tools")
-        if tools is not None:
-            tools = [tools] if isinstance(tools, str) else tools
-            if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools):
-                err("agents", f"{rel(f)}: tools must be a string or list of strings")
-            else:
-                for t in tools:
-                    if t not in COPILOT_TOOL_ALIASES and not re.match(r"^[\w.-]+/(\*|[\w.-]+)$", t):
-                        err("agents", f"{rel(f)}: tool {t!r} is not a Copilot alias or a qualified <ns>/<tool>")
-                    if t == "agent/runSubagent":
-                        err("agents", f"{rel(f)}: agent/runSubagent is Local-only; Copilot delegates with its task tool")
-        for k in ("user-invocable", "disable-model-invocation"):
-            if k in fm and not isinstance(fm[k], bool):
-                err("agents", f"{rel(f)}: {k} must be true or false")
-        if "model" in fm and not (isinstance(fm["model"], str) or
-                                  (isinstance(fm["model"], list) and all(isinstance(m, str) for m in fm["model"]))):
-            err("agents", f"{rel(f)}: model must be a string or list of strings")
-        if "target" in fm and fm["target"] not in ("vscode", "github-copilot"):
-            err("agents", f"{rel(f)}: target must be vscode or github-copilot")
-        if fm.get("disable-model-invocation") is True and fm.get("user-invocable") is False:
-            err("agents", f"{rel(f)}: hidden from the picker and from delegation (unusable)")
+            err("agents", f"{rel(f)}: fields not in the Claude Code subagent reference: {sorted(unknown)}")
+        for k in ("name", "description"):
+            if not isinstance(fm.get(k), str) or not fm[k].strip():
+                err("agents", f"{rel(f)}: {k} is required")
+        name = fm.get("name")
+        if isinstance(name, str):
+            if ":" in name or len(name) > 256:
+                err("agents", f"{rel(f)}: name must be at most 256 characters and must not contain ':'")
+            if name in names:
+                err("agents", f"{rel(f)}: duplicate agent name {name!r}")
+            names.add(name)
+        tool_names(fm.get("tools"), f, "agents", "tools")
+        tool_names(fm.get("disallowedTools"), f, "agents", "disallowedTools")
+        if "model" in fm and not isinstance(fm["model"], str):
+            err("agents", f"{rel(f)}: model must be a string (alias, full id, or inherit)")
+        if "effort" in fm and fm["effort"] not in EFFORT:
+            err("agents", f"{rel(f)}: effort must be one of {sorted(EFFORT)}")
+        if "permissionMode" in fm and fm["permissionMode"] not in PERMISSION_MODES:
+            err("agents", f"{rel(f)}: permissionMode {fm['permissionMode']!r} is not documented")
+        if "isolation" in fm and fm["isolation"] != "worktree":
+            err("agents", f"{rel(f)}: isolation must be 'worktree'")
+        if "memory" in fm and fm["memory"] not in ("user", "project", "local"):
+            err("agents", f"{rel(f)}: memory must be user, project, or local")
+        if "color" in fm and fm["color"] not in COLORS:
+            err("agents", f"{rel(f)}: color {fm['color']!r} is not documented")
+        if "background" in fm and not isinstance(fm["background"], bool):
+            err("agents", f"{rel(f)}: background must be true or false")
+        if "omitClaudeMd" in fm and not isinstance(fm["omitClaudeMd"], bool):
+            err("agents", f"{rel(f)}: omitClaudeMd must be true or false")
         if not body.strip():
             err("agents", f"{rel(f)}: empty body")
-    for f in (GH / "agents").glob("*.md"):
-        if not f.name.endswith(".agent.md"):
-            warnings.append(f"[agents] {rel(f)}: not named *.agent.md")
     counts["agents"] = len(files)
     return names
 
 
-# 3. instructions -----------------------------------------------------------------------
-def check_instructions() -> None:
-    files = sorted(list(GH.glob("instructions/**/*.instructions.md")) +
-                   list((ROOT / "templates").glob("**/*.instructions.md")))
+# 3. rules ------------------------------------------------------------------------------
+def check_rules() -> None:
+    files = sorted(list((CLAUDE / "rules").glob("**/*.md")) + list((ROOT / "templates" / "rules").glob("**/*.md")))
     for f in files:
-        fm, _ = frontmatter(f, "instructions", required=False)
+        fm, _ = frontmatter(f, "rules", required=False)
         if fm is None:
             continue
-        extra = set(fm) - INSTRUCTION_FIELDS
+        extra = set(fm) - {"paths"}
         if extra:
-            err("instructions", f"{rel(f)}: fields not in the VS Code instructions reference: {sorted(extra)}")
-        if "applyTo" in fm and not isinstance(fm["applyTo"], str):
-            err("instructions", f"{rel(f)}: applyTo must be a comma-separated string")
-    counts["instructions"] = len(files)
+            err("rules", f"{rel(f)}: fields not in the Claude Code rules reference: {sorted(extra)}")
+        paths = fm.get("paths")
+        if paths is not None and not isinstance(paths, (str, list)):
+            err("rules", f"{rel(f)}: paths must be a string or a list")
+        if isinstance(paths, list) and not all(isinstance(p, str) for p in paths):
+            err("rules", f"{rel(f)}: paths entries must be strings")
+    counts["rules"] = len(files)
 
 
 # 4. roles ------------------------------------------------------------------------------
 def check_roles(agents: set[str]) -> None:
-    f = GH / "pstack-models.md"
+    f = CLAUDE / "pstack-models.md"
     if not f.exists():
-        err("roles", ".github/pstack-models.md is missing")
+        err("roles", ".claude/pstack-models.md is missing")
         return
     seen = set()
     for n, line in enumerate(f.read_text().splitlines(), 1):
@@ -241,28 +292,24 @@ def check_roles(agents: set[str]) -> None:
         seen.add(role)
         for v in (x.strip() for x in value.split(",")):
             if v not in agents and v not in ROLE_ALIASES:
-                err("roles", f"pstack-models.md:{n}: {v!r} is not a custom agent in .github/agents")
+                err("roles", f"pstack-models.md:{n}: {v!r} is not a subagent in .claude/agents")
     for missing in sorted(ROLES - seen):
         err("roles", f"pstack-models.md: no line for role {missing!r}")
-    # every agent a skill names in backticks must exist
-    for skill in (GH / "skills").rglob("*.md"):
+    for skill in (CLAUDE / "skills").rglob("*.md"):
         for m in re.finditer(r"`(poteto-agent|comment-sicko|pstack-(?:seat-[a-z]|worker))`", skill.read_text()):
             if m.group(1) not in agents:
                 err("roles", f"{rel(skill)}: names agent {m.group(1)!r}, which does not exist")
 
 
-# 5. cursor-only names ------------------------------------------------------------------
-def check_cursor_terms() -> None:
-    allow = yaml.safe_load((ROOT / "port" / "allowlist.yml").read_text()) or []
-    for i, a in enumerate(allow):
-        if not {"path", "term", "reason"} <= set(a) or a["term"] not in CURSOR_TERMS or not str(a["reason"]).strip():
-            err("cursor", f"port/allowlist.yml entry {i}: needs path, a known term, and a reason")
-    used = [0] * len(allow)
-    rx = {k: re.compile(v) for k, v in CURSOR_TERMS.items()}
+# 5 and 6. leftover names ---------------------------------------------------------------
+def scan_terms(terms: dict[str, str], section: str, allow: list | None, marker: str | None) -> None:
+    used = [0] * len(allow or [])
+    rx = {k: re.compile(v) for k, v in terms.items()}
     scanned = hits_ok = 0
-    for f in sorted(GH.rglob("*")):
-        r = f.relative_to(GH).as_posix()
-        if not f.is_file() or f.suffix not in TEXT_EXT or r.startswith("workflows/"):
+    files = sorted(CLAUDE.rglob("*"))
+    for f in files:
+        r = f.relative_to(CLAUDE).as_posix()
+        if not f.is_file() or f.suffix not in TEXT_EXT:
             continue
         if any(fnmatch.fnmatch(r, g) for g in SCAN_EXCLUDE):
             continue
@@ -275,26 +322,46 @@ def check_cursor_terms() -> None:
             for term, pat in rx.items():
                 if not pat.search(line):
                     continue
-                if MARKER in line:
+                if marker and marker in line:
                     hits_ok += 1
                     continue
                 ok = False
-                for i, a in enumerate(allow):
+                for i, a in enumerate(allow or []):
                     if a.get("term") == term and fnmatch.fnmatch(rel(f), a.get("path", "")):
                         used[i] += 1
                         ok = True
                 if ok:
                     hits_ok += 1
                 else:
-                    err("cursor", f"{rel(f)}:{n}: Cursor-only name ({term}): {line.strip()[:140]}")
+                    err(section, f"{rel(f)}:{n}: {section} name ({term}): {line.strip()[:160]}")
+    if allow is not None:
+        for i, a in enumerate(allow):
+            if not used[i]:
+                err(section, f"port/allowlist.yml entry {i} ({a.get('path')}, {a.get('term')}) matches nothing; remove it")
+    counts[f"{section}-scanned-files"] = scanned
+    counts[f"{section}-hits-explained"] = hits_ok
+
+
+def check_cursor_terms() -> None:
+    allow = yaml.safe_load((ROOT / "port" / "allowlist.yml").read_text()) or []
     for i, a in enumerate(allow):
-        if not used[i]:
-            err("cursor", f"port/allowlist.yml entry {i} ({a.get('path')}, {a.get('term')}) matches nothing; remove it")
-    counts["cursor-scanned-files"] = scanned
-    counts["cursor-hits-explained"] = hits_ok
+        if not {"path", "term", "reason"} <= set(a) or a["term"] not in CURSOR_TERMS or not str(a["reason"]).strip():
+            err("cursor", f"port/allowlist.yml entry {i}: needs path, a known term, and a reason")
+    scan_terms(CURSOR_TERMS, "cursor", allow, MARKER)
 
 
-# 6. links ------------------------------------------------------------------------------
+def check_copilot_terms() -> None:
+    scan_terms(COPILOT_TERMS, "copilot", None, None)
+
+
+def check_commands() -> None:
+    d = CLAUDE / "commands"
+    if d.exists() and any(d.rglob("*.md")):
+        err("commands", ".claude/commands has markdown files. Skills are slash commands; this port does not generate wrappers.")
+    counts["command-wrappers"] = 0
+
+
+# 8. links ------------------------------------------------------------------------------
 MD_LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)|!\[[^\]]*\]\(([^)\s]+)\)")
 TICK_REF = re.compile(r"`((?:\.\.?/|scripts/|references/|playbooks/)[^`\s]*)`")
 FENCE = re.compile(r"^\s*(```|~~~)")
@@ -318,7 +385,7 @@ def check_links() -> None:
                 if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", t) or t.startswith("#"):
                     continue
                 if any(c in t for c in "<>*{}") or "..." in t.replace("../", ""):
-                    continue  # placeholder or glob, not a file reference
+                    continue
                 bare = t.split("#", 1)[0].rstrip(".,;:")
                 if not bare:
                     continue
@@ -329,7 +396,7 @@ def check_links() -> None:
     counts["links-checked"] = checked
 
 
-# 7. license ----------------------------------------------------------------------------
+# 9. license ----------------------------------------------------------------------------
 def check_license() -> None:
     lic = ROOT / "LICENSE"
     if not lic.exists():
@@ -344,14 +411,32 @@ def check_license() -> None:
         err("license", "README.md does not credit the upstream repository")
 
 
+# 10. eol -------------------------------------------------------------------------------
+def check_eol() -> None:
+    bad = 0
+    roots = [CLAUDE, ROOT / "port", ROOT / "scripts", ROOT / "templates", ROOT / "install.sh", ROOT / "CLAUDE.md"]
+    for root in roots:
+        files = [root] if root.is_file() else list(root.rglob("*"))
+        for f in files:
+            if not f.is_file() or f.suffix not in TEXT_EXT and f.name not in {"install.sh", "validate", "test-validate", "SKILLS.txt"}:
+                continue
+            if b"\r" in f.read_bytes():
+                bad += 1
+                err("eol", f"{rel(f)}: contains CR; this port is LF-only")
+    counts["cr-files"] = bad
+
+
 def main() -> int:
     check_skills()
     agents = check_agents()
-    check_instructions()
+    check_rules()
     check_roles(agents)
     check_cursor_terms()
+    check_copilot_terms()
+    check_commands()
     check_links()
     check_license()
+    check_eol()
     for w in warnings:
         print("WARN ", w)
     for e in errors:

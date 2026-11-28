@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Port upstream pstack (Cursor plugin) into this repo's VS Code Copilot layout.
+"""Port upstream pstack (Cursor plugin) into this repo's Claude Code layout.
 
 Usage:
   python3 port/port.py                 # fetch the pinned upstream commit and regenerate
@@ -7,9 +7,10 @@ Usage:
   python3 port/port.py --check         # regenerate into a temp dir and fail if the repo differs
 
 What it generates (and owns):
-  .github/skills/<every upstream skill>/      copied, then edited (see port/edits.py)
-  .github/agents/comment-sicko.agent.md       upstream body + Copilot frontmatter
-Everything else under .github/ is hand-written and never touched.
+  .claude/skills/<every upstream skill>/   copied, then edited (see port/edits.py)
+  .claude/agents/comment-sicko.md          upstream body + Claude Code frontmatter
+Everything else under .claude/ is hand-written and never touched.
+This port does not generate .claude/commands/. Skills are slash commands.
 """
 from __future__ import annotations
 
@@ -31,15 +32,18 @@ import edits as E  # noqa: E402
 
 UP = json.loads((PORT / "UPSTREAM.json").read_text())
 BLOB = f"{UP['repository']}/blob/{UP['commit']}/{UP['path']}"
-ADAPTER = Path(".github/skills/pstack-copilot-adapter/SKILL.md")
+ADAPTER = Path(".claude/skills/pstack-claude-adapter/SKILL.md")
 
-# Frontmatter keys that are Cursor-only (not in the VS Code SKILL.md field table).
-DROP_KEYS = {"icon", "color", "paths"}
+# Frontmatter keys that are Cursor-only (not in the Claude Code skill field table).
+# `paths` is kept: Claude Code skills use it. `icon` and `color` are not skill fields.
+DROP_KEYS = {"icon", "color"}
+
+TEXT_EXT = {".md", ".sh", ".ts", ".js", ".json", ".yml", ".yaml", ".txt", ".mmd", ".cfg", ".tla", ".py"}
 
 # Global rewrites, applied after the exact edits, to every Markdown file in a skill.
 RULES = [
-    (re.compile(r"`~/\.cursor/skills/"), "`~/.copilot/skills/"),
-    (re.compile(r"`\.cursor/skills/"), "`.github/skills/"),
+    (re.compile(r"`~/\.cursor/skills/"), "`~/.claude/skills/"),
+    (re.compile(r"`\.cursor/skills/"), "`.claude/skills/"),
     (re.compile(r"(\w+) model \(default `claude-opus-5-5-xhigh-fast`\)"),
      r"\1 role's agent from the pstack model roles file (default `poteto-agent`)"),
 ]
@@ -56,6 +60,10 @@ def fetch_upstream(dest: Path) -> Path:
     run("git", "-C", str(repo), "sparse-checkout", "set", UP["path"])
     run("git", "-C", str(repo), "checkout", "-q", "FETCH_HEAD")
     return repo / UP["path"]
+
+
+def lf(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def strip_keys(text: str, path: str, log: list[str]) -> str:
@@ -118,10 +126,18 @@ def expand(text: str, dest_file: Path, out_root: Path) -> str:
     return text.replace("{{ADAPTER}}", Path(adapter).as_posix()).replace("{{ROLES}}", E.ROLES)
 
 
+def normalize_tree(root: Path) -> None:
+    for f in root.rglob("*"):
+        if f.is_file() and (f.suffix in TEXT_EXT or f.name in {"SKILL.md", "watch-pr"}):
+            raw = f.read_bytes()
+            if b"\r" in raw:
+                f.write_bytes(raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n"))
+
+
 def generate(pstack_up: Path, out_root: Path) -> list[str]:
     log: list[str] = []
     skills_up = pstack_up / "skills"
-    skills_out = out_root / ".github" / "skills"
+    skills_out = out_root / ".claude" / "skills"
     skills_out.mkdir(parents=True, exist_ok=True)
     used: set[int] = set()
     names = sorted(p.name for p in skills_up.iterdir() if p.is_dir())
@@ -130,10 +146,11 @@ def generate(pstack_up: Path, out_root: Path) -> list[str]:
         if dst.exists():
             shutil.rmtree(dst)
         shutil.copytree(skills_up / name, dst, ignore=shutil.ignore_patterns("node_modules", ".DS_Store"))
+        normalize_tree(dst)
         for f in sorted(dst.rglob("*.md")):
             rel = f.relative_to(skills_out).as_posix()
             src = skills_up / rel
-            text = f.read_text()
+            text = lf(f.read_text())
             if f.name == "SKILL.md":
                 text = strip_keys(text, rel, log)
             text = apply_edits(rel, text, used)
@@ -147,20 +164,22 @@ def generate(pstack_up: Path, out_root: Path) -> list[str]:
             for f in override.rglob("*"):
                 if f.is_file():
                     target = dst / f.relative_to(override)
-                    target.write_text(expand(f.read_text(), target, out_root))
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(expand(lf(f.read_text()), target, out_root))
                     log.append(f"{name}: replaced {f.relative_to(override)} with port/overrides version")
     unused = [i for i in range(len(E.EDITS)) if i not in used]
     if unused:
         raise SystemExit(f"port: edits never applied (file missing upstream?): {unused}")
 
-    # comment-sicko: upstream body, Copilot frontmatter.
-    up = (pstack_up / "agents" / "comment-sicko.md").read_text()
+    # comment-sicko: upstream body, Claude Code frontmatter.
+    up = lf((pstack_up / "agents" / "comment-sicko.md").read_text())
     body = up[up.index("\n---", 4) + 4:].lstrip("\n")
-    tmpl = (PORT / "templates" / "comment-sicko.agent.md").read_text()
-    agents_out = out_root / ".github" / "agents"
+    tmpl = lf((PORT / "templates" / "comment-sicko.md").read_text())
+    agents_out = out_root / ".claude" / "agents"
     agents_out.mkdir(parents=True, exist_ok=True)
-    (agents_out / "comment-sicko.agent.md").write_text(tmpl.replace("{{UPSTREAM_BODY}}", body))
-    (PORT / "SKILLS.txt").write_text("\n".join(names) + "\n") if out_root == ROOT else None
+    (agents_out / "comment-sicko.md").write_text(tmpl.replace("{{UPSTREAM_BODY}}", body))
+    if out_root == ROOT:
+        (PORT / "SKILLS.txt").write_text("\n".join(names) + "\n")
     return log
 
 
@@ -186,10 +205,10 @@ def main() -> int:
             generate(pstack_up, fresh)
             problems = []
             for name in sorted(p.name for p in (pstack_up / "skills").iterdir() if p.is_dir()):
-                problems += tree_diff(ROOT / ".github/skills" / name, fresh / ".github/skills" / name)
-            if not filecmp.cmp(ROOT / ".github/agents/comment-sicko.agent.md",
-                               fresh / ".github/agents/comment-sicko.agent.md", shallow=False):
-                problems.append("differs: .github/agents/comment-sicko.agent.md")
+                problems += tree_diff(ROOT / ".claude/skills" / name, fresh / ".claude/skills" / name)
+            if not filecmp.cmp(ROOT / ".claude/agents/comment-sicko.md",
+                               fresh / ".claude/agents/comment-sicko.md", shallow=False):
+                problems.append("differs: .claude/agents/comment-sicko.md")
             for p in problems:
                 print("STALE", p)
             print("port --check:", "FAIL" if problems else "OK (committed output matches a fresh port)")

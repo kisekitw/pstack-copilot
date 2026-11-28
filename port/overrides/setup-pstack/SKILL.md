@@ -1,20 +1,27 @@
 ---
 name: setup-pstack
-description: Configure which models pstack uses per role and at what reasoning budget, for VS Code GitHub Copilot. Sets the model and reasoning effort on pstack's custom agents and writes the pstack model roles file. Use for /setup-pstack, "configure pstack models", "pstack budget", or changing pstack's model choices.
+description: >
+  Configure which Claude models pstack uses per role and at what effort, for
+  Claude Code. Sets model and effort on pstack's subagents and writes the
+  pstack model roles file. Use for /setup-pstack, "configure pstack models",
+  "pstack budget", or changing pstack's model choices.
+disable-model-invocation: true
 ---
 
-# Setup pstack (VS Code Copilot)
+# Setup pstack (Claude Code)
 
-Adapted from upstream pstack's `setup-pstack`, which writes a Cursor-only rule file. In Copilot a subagent's model comes from its custom agent file, so this skill sets `model` and `reasoning-effort` on pstack's agents and writes the roles file that tells each skill which agent plays which role. The [adapter]({{ADAPTER}}) explains the mapping.
+Adapted from upstream pstack's `setup-pstack`, which writes a Cursor-only rule file and picks multi-vendor model slugs. Claude Code runs only Claude models. A subagent's model and effort come from its file (`model`, `effort`), and an Agent call may override the model with an alias only (`sonnet`, `opus`, `haiku`, `fable`). This skill sets those fields and writes the roles file that tells each skill which subagent plays which role. The [adapter]({{ADAPTER}}) explains the mapping.
+
+Documented model aliases are `sonnet`, `opus`, `haiku`, and `fable`. A full model id such as `claude-opus-5-5` is also valid in the file when the user confirms that `/model` accepts it. Documented effort levels are `low`, `medium`, `high`, `xhigh`, and `max`. Which of those a given model accepts depends on the model. There is no per-subagent extended-thinking setting; subagents inherit the main conversation's thinking configuration.
 
 ## Where things live
 
-Pick one scope and use it for every file below. Prefer the project scope when the workspace has `.github/skills/poteto-mode/`.
+Pick one scope and use it for every file below. Prefer the project scope when the workspace has `.claude/skills/poteto-mode/`.
 
 | | Project | User |
 | --- | --- | --- |
-| Roles file | `.github/pstack-models.md` | `~/.copilot/pstack-models.md` |
-| Agents | `.github/agents/<name>.agent.md` | `~/.copilot/agents/<name>.agent.md` |
+| Roles file | `.claude/pstack-models.md` | `~/.claude/pstack-models.md` |
+| Agents | `.claude/agents/<name>.md` | `~/.claude/agents/<name>.md` |
 
 The agents are `poteto-agent`, `pstack-worker`, `pstack-seat-a`, `pstack-seat-b`, and `pstack-seat-c`. If one is missing, stop and tell the user to reinstall the port.
 
@@ -22,52 +29,53 @@ The agents are `poteto-agent`, `pstack-worker`, `pstack-seat-a`, `pstack-seat-b`
 
 ### 1. Detect available models
 
-Copilot gives the agent no tool that lists the user's models. Ask the user for the model IDs they can use, and tell them how to read them: in VS Code, open any pstack `.agent.md` file, put the cursor after `model: ` and trigger completions, which insert the exact runtime model IDs for their Copilot plan. The model picker in the chat input shows the same models by display name. Never write a model ID the user has not confirmed. The aliases `inherit-parent` and `auto` are always valid.
+Claude Code gives the agent no tool that lists the account's models. Ask the user to run `/model` and tell you which aliases and full ids they can actually select. The aliases `sonnet`, `opus`, `haiku`, and `fable` are the documented names; still do not write `fable` or a full id unless the user confirms `/model` offers it. `opus`, `sonnet`, and `haiku` are the defaults already in the agent files. The aliases `inherit-parent` and `auto` are always valid role values. Never write a model the user has not confirmed, apart from those three defaults when the user says to keep them.
 
-Note each model's vendor (Anthropic, OpenAI, Google, xAI, and so on) and the reasoning-effort values its completions offer. Supported values depend on the model.
+Ask which effort levels `/effort` offers for each model they picked. Do not invent a level. The documented set is `low`, `medium`, `high`, `xhigh`, `max`.
 
 ### 2. Load current state
 
-Read the roles file. Its `# budget` line and its role values are the current choices. `# budget: unset` is the shipped default, meaning this skill has not run. Read the `model` and `reasoning-effort` lines of each agent file. A role line whose role is not in step 5 is retired. Drop it and tell the user.
+Read the roles file. Its `# budget` line and its role values are the current choices. `# budget: unset` means this skill has not changed the shipped defaults. Read the `model` and `effort` lines of each agent file. A role line whose role is not in step 5 is retired. Drop it and tell the user.
 
 ### 3. Budget, models, and confirm
 
-**(a) Ask for a budget.** Use an ask-questions tool if the session has one, else plain text. Offer these labels and name the current budget when there is one:
+**(a) Ask for a budget.** Use `AskUserQuestion` if this conversation has it (a subagent does not). Otherwise ask in plain text. Offer these labels and name the current budget when there is one:
 
-- `large — highest reasoning the model offers`
+- `large — highest effort the chosen model accepts`
 - `medium — one step lower`
 - `small — two steps lower`
 
 **(b) Pick a model per agent.** Defaults, before the user changes anything:
 
-- `poteto-agent`: the strongest coding model the user has.
-- `pstack-worker`: a faster or cheaper model from the same vendor as `poteto-agent`.
-- `pstack-seat-a`, `pstack-seat-b`, `pstack-seat-c`: three models from three different vendors where the plan allows, strongest first. With fewer vendors, repeat a vendor and say the panel is less diverse.
+- `poteto-agent`: `opus`.
+- `pstack-worker`: `sonnet`.
+- `pstack-seat-a`, `pstack-seat-b`, `pstack-seat-c`: `opus`, `sonnet`, and `haiku`, in that order. Say that the panel is one vendor (Anthropic) and that the seats differ by family only. Offer `fable` as a swap only when the user confirmed it. Do not claim a cross-vendor panel. That is impossible here.
 
-Set each agent's `reasoning-effort` from the budget: `large` takes the highest value that model offers, `medium` one step lower, `small` two steps lower, never below the lowest value offered. When the model offers no effort values, leave the field out.
+Set each agent's `effort` from the budget and from the levels the user confirmed for that model: `large` takes the highest confirmed level, `medium` one step lower, `small` two steps lower, never below the lowest confirmed level. When the user has not confirmed any level, write `high` for `poteto-agent` and the seats and `medium` for `pstack-worker`, and say that those are the shipped defaults, not a probe of the model.
 
-**(c) Show and confirm.** Show every agent with its model, vendor, and effort, and every role line. Ask whether to accept or change specific entries, offering the confirmed models plus `inherit-parent` and `auto` (both mean the role runs on the chat's model, so the skill starts a plain subagent). Panel roles are lists, and one subagent runs per entry, so the list length sets the count. `arena cross-judge pool` is ordered by preference, and Arena uses the first entry from a vendor other than the chat's.
+**(c) Show and confirm.** Show every agent with its model, family, and effort, and every role line. Ask whether to accept or change specific entries, offering the confirmed models plus `inherit-parent` and `auto` (both mean the role runs on the parent model, so the skill starts `general-purpose`). Panel roles are lists, and one subagent runs per entry, so the list length sets the count. `arena cross-judge pool` is ordered by preference. Arena uses the first entry whose `model` family differs from the parent. A different vendor is not available.
 
 ### 4. Validate
 
-Every model written must be one the user confirmed. Every role value must be an agent from the list above, or `inherit-parent` or `auto`. If something fails, ask again.
+Every model written must be one the user confirmed, or one of `opus`, `sonnet`, `haiku` when they kept the default. Every effort written must be one of `low`, `medium`, `high`, `xhigh`, `max`, and should be one the user confirmed for that model. Every role value must be an agent from the list above, or `inherit-parent` or `auto`. If something fails, ask again.
 
 ### 5. Write
 
-Edit only the `model` and `reasoning-effort` frontmatter lines of each agent file. Replace the commented placeholder lines, keep every other line, and quote the model ID:
+Edit only the `model` and `effort` lines of each agent file. Keep every other line.
 
 ```yaml
-model: '<confirmed model id>'
-reasoning-effort: high
+model: opus
+effort: high
 ```
 
 Then overwrite the whole roles file so re-runs stay idempotent:
 
 ```
-# pstack model roles (VS Code Copilot). One line per role. Delete a line to fall back to the skill default.
-# Values are custom agent names, or inherit-parent / auto (a plain subagent on the chat's model).
-# A custom agent's model and reasoning effort live in its own .agent.md file. /setup-pstack sets them.
-# defaults: copilot-1
+# pstack model roles (Claude Code). One line per role. Delete a line to fall back to the skill default.
+# Values are subagent names, or inherit-parent / auto (the built-in general-purpose subagent on the parent model).
+# A subagent's model and effort live in its own .claude/agents file. /setup-pstack sets them.
+# Claude Code runs only Claude models. Seats differ by family (opus, sonnet, haiku), not by vendor.
+# defaults: claude-1
 # budget: large
 feature, refactoring: poteto-agent
 bug-fix: poteto-agent
@@ -82,7 +90,7 @@ interrogate reviewers: pstack-seat-a, pstack-seat-b, pstack-seat-c
 
 ### 6. Confirm
 
-Tell the user what changed and that it applies to new chats. Re-running this skill updates it. Suggest opening one agent file to check that the editor shows no warning on the `model` line.
+Tell the user what changed and that it applies to new conversations. Re-running this skill updates it. Suggest `/tasks` while a subagent is running (Claude Code v2.1.242 or later) to see the model and effort it actually got.
 
 ### 7. Offer a verification skill (optional)
 
