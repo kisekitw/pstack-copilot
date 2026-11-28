@@ -1,7 +1,7 @@
 ---
 name: Poteto Mode
 description: pstack's poteto-mode kept on for every turn. Pick it in the agents dropdown instead of typing /poteto-mode for each task.
-tools: ['read', 'search', 'edit', 'execute', 'agent', 'todo', 'web']
+tools: ['*']
 ---
 
 # Poteto Mode

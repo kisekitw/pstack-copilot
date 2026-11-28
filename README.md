@@ -85,6 +85,7 @@ install.sh
 | 恢復（resume）既有子代理 | 開新的子代理，把前一個的結果與分支貼進指示 |
 | Custom Mode | **Poteto Mode** custom agent |
 | poteto-mode 的 `icon`、`color`；typescript-best-practices 的 `paths` | 移除（不在 VS Code SKILL.md 欄位表內）；`paths` 改由選用的 `.instructions.md` 的 `applyTo` 取代 |
+| 上游 agent 檔沒有 `tools` 欄位（不限制工具） | 本移植的 delegate agent 與 Poteto Mode 用 `tools: ['*']`，MCP、瀏覽器等工具照常可用。`comment-sicko` 維持 `['read', 'search', 'edit', 'execute']` |
 | 指向上游 `docs/guide/`、`README.md` 的相對連結 | 改成指向上游固定 commit 的 GitHub 網址（guide 沒有隨附） |
 
 完整對照在 [`pstack-copilot-adapter`](.github/skills/pstack-copilot-adapter/SKILL.md)。每一處改動都在 [`port/edits.py`](port/edits.py)，可以逐條審。
@@ -98,6 +99,8 @@ install.sh
 | `/loop`（定時喚醒 chat） | 無對應。改成在同一個 session 內反覆執行，用 `gh run watch`、`watch-pr` 或終端機 `sleep` 等待；必須結束時依 Pause safely playbook 留下檢查點 |
 | Cursor cloud agents、Project workers | 無對應。改成本機子代理 + 各自的 git worktree |
 | Cursor Automations（含 `automations/benny`） | 無對應，benny 沒有移植 |
+| `make-bot-ui` skill（用 Grok Bot 的 webhook routine：`update_state`、`SendToUser`） | 無對應。skill 保留，內文開頭加了 Cursor-only 標註，agent 會回報略過 |
+| `watch-pr`（`#!/usr/bin/env bun`） | 不是 Cursor 專屬，但需要安裝 Bun。沒有 Bun 時改用 `gh pr checks <pr> --watch`、`gh run watch` |
 | `/deslop`、`control-ui`、`control-cli`（`cursor-team-kit`） | 沒有隨附。改為自行審查 diff 的 AI 味；UI/CLI 驗證改用 `/create-verification-skill` 產生的 `verify-*` skill |
 | `/create-skill` | 改用 **Chat: Open Customizations → Skills → New Skill** 或手寫 |
 | 對話紀錄（`agent-transcripts/`） | VS Code 沒有公開文件化的轉錄檔位置。`recall`、`automate-me`、`session-pickup`、`eval`、`show-me-your-work` 改為請使用者用 **Chat: Export Chat...** 匯出，否則跳過該步驟；`worktree-audit.sh` 的 LAST_CHAT 欄會顯示 `-` |

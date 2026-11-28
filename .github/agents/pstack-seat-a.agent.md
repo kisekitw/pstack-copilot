@@ -2,7 +2,7 @@
 name: pstack-seat-a
 description: The first seat of pstack's review and design panels (arena runners, arena cross-judge, interrogate reviewers). Each seat should run a model from a different vendor. Delegated by pstack skills; not meant to be picked from the agents dropdown.
 user-invocable: false
-tools: ['read', 'search', 'edit', 'execute', 'todo', 'web']
+tools: ['*']
 # /setup-pstack fills these in. With no model, this seat runs on the chat's current model,
 # so the panel is not diverse.
 # model: '<model id from the completions in this field>'

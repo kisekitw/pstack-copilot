@@ -24,3 +24,9 @@
 - path: .github/skills/poteto-mode/scripts/worktree-audit.sh
   term: cursor-feature
   reason: Same line as the cursor-path entry (the agent-transcripts folder name).
+- path: .github/skills/make-bot-ui/SKILL.md
+  term: grok-bot
+  reason: >-
+    Upstream skill that builds a UI on Grok Bot webhook routines. It cannot run in VS Code Copilot.
+    The port keeps it as shipped (the skill set is the user's choice) and adds a Cursor-only banner
+    that tells the agent to skip it.

@@ -62,6 +62,7 @@ CURSOR_TERMS = {
     "bugbot": r"(?i)\bbug ?bot",
     "team-kit": r"cursor-team-kit|\bdeslop\b|\bcontrol-(?:ui|cli)\b",
     "cursor-feature": r"Custom Mode|Plan Mode|(?<![\w-])Automations?(?![\w-])|create-skill|agent-transcripts|cloud[- ]agent|Project worker",
+    "grok-bot": r"Grok Bot|\bupdate_state\b|\bSendToUser\b|api2\.cursor\.sh",
     "cursor-model-slug": r"\b(?:claude|gemini|grok|gpt)-[a-z0-9.-]*?(?:xhigh|high|medium|low)(?:-fast)?\b",
 }
 MARKER = "Cursor-only"
@@ -108,8 +109,10 @@ def check_skills() -> None:
         from skills_ref.validator import validate_metadata  # official reference validator
     except ImportError:
         validate_metadata = None
-        (err if STRICT else warnings.append)(*(("skills", "skills-ref is not installed (pip install skills-ref)"),)
-                                              if STRICT else ("[skills] skills-ref not installed; official spec check skipped",))
+        if STRICT:
+            err("skills", "skills-ref is not installed (pip install skills-ref)")
+        else:
+            warnings.append("[skills] skills-ref not installed; official spec check skipped")
     seen = {}
     dirs = sorted(p for p in (GH / "skills").iterdir() if p.is_dir())
     for d in dirs:

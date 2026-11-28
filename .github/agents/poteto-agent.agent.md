@@ -2,7 +2,7 @@
 name: poteto-agent
 description: Delegate subagent for code-writing and helper tasks started during a /poteto-mode run. Use for delegates, not as the runner for /poteto-mode itself. Start a fresh poteto-agent for each new task. Reads the poteto-mode skill's SKILL.md in full before any work, including its Principles index. Substituting a plain subagent skips that read and drifts.
 user-invocable: false
-tools: ['read', 'search', 'edit', 'execute', 'todo', 'web']
+tools: ['*']
 # /setup-pstack fills these in. Leave them out to run on the chat's current model.
 # model: '<model id from the completions in this field>'
 # reasoning-effort: high

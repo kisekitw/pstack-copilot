@@ -39,6 +39,7 @@ This targets the Copilot harness in VS Code. The Local harness is deprecated and
 
 - Do not rely on a subagent starting another subagent. VS Code documents nesting only for the deprecated Local harness (off by default). Run `arena`, `swarm`, and `interrogate` fan-outs from the main chat. A delegate that cannot start a subagent owns its diff directly.
 - VS Code documents no fixed limit on parallel subagents. If the host rejects a delegation because of a concurrency limit, run the remaining workers in batches and say so.
+- `../poteto-mode/scripts/watch-pr/watch-pr` starts with `#!/usr/bin/env bun` and installs its dependency with `bun install`. With no `bun` on the machine, use `gh pr checks <pr> --watch` and `gh run watch` instead, and say so.
 - Every subagent makes its own model requests and spends the user's Copilot usage. `chat.subagents.showCreditUsage` shows it per subagent.
 
 ## Models and roles
@@ -71,7 +72,7 @@ When a step needs one of these, put one line in your reply, `Skipped in VS Code 
 
 | Cursor | VS Code Copilot |
 | --- | --- |
-| `/loop` | Nothing wakes a finished chat. Keep iterating in the session until the check passes, with a blocking watcher (`gh run watch`, `../poteto-mode/scripts/watch-pr/watch-pr`) or a terminal `sleep` re-check. If the session must end, write a checkpoint per the Pause safely playbook. |
+| `/loop` | Nothing wakes a finished chat. Keep iterating in the session until the check passes, with a blocking watcher (`gh run watch`, `gh pr checks <pr> --watch`, or `../poteto-mode/scripts/watch-pr/watch-pr`, which needs Bun) or a terminal `sleep` re-check. If the session must end, write a checkpoint per the Pause safely playbook. |
 | Custom Mode for `/poteto-mode` | The **Poteto Mode** custom agent in the agents dropdown. |
 | Cursor cloud agents, Project workers | Local subagents, each in its own git worktree. Skip steps that need the cloud agent itself (its dashboard, its own machine). |
 | Cursor Automations | Skip with the line. |
@@ -80,3 +81,4 @@ When a step needs one of these, put one line in your reply, `Skipped in VS Code 
 | `control-ui`, `control-cli` (`cursor-team-kit`) | The project's `verify-*` skill from **create-verification-skill**, or a named driver. |
 | `/create-skill` | **Chat: Open Customizations** → Skills → New Skill, or write the folder by hand in the Agent Skills format. |
 | Plan Mode | VS Code's built-in Plan agent. |
+| `make-bot-ui` skill (Grok Bot webhook routines: `update_state`, `SendToUser`) | Skip with the line. VS Code Copilot has no webhook routines. |

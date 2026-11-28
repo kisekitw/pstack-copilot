@@ -112,6 +112,15 @@ EDITS = [
      "A local transcript under the active workspace's `agent-transcripts/` directory (the system prompt names the path. Do not glob across `~/.cursor/projects/*/`, that crosses workspace boundaries and reads private chats from unrelated projects), a cloud-agent URL, or a pushed branch.",
      "A chat the user exported with **Chat: Export Chat...**, a show-me-your-work decision log, a PR, or a pushed branch. Cursor-only transcript folders and cloud-agent URLs do not exist in VS Code."),
 
+    # ---------------------------------------------------------------- make-bot-ui
+    ("make-bot-ui/SKILL.md",
+     "# How to make a bot UI\n",
+     "# How to make a bot UI\n\n"
+     "Cursor-only: this skill needs Grok Bot's routine tools (`update_state`, `SendToUser`) and a Cursor webhook URL. VS Code Copilot has no webhook routines. Say `Skipped in VS Code Copilot: make-bot-ui. It needs Grok Bot routines.` and stop. See the [adapter]({{ADAPTER}}).\n"),
+    ("poteto-help/SKILL.md",
+     "| Build a page whose buttons wake a Grok Bot over a webhook | [`/make-bot-ui`](../make-bot-ui/SKILL.md) |",
+     "| Build a page whose buttons wake a Grok Bot over a webhook (Cursor-only, skipped in Copilot) | [`/make-bot-ui`](../make-bot-ui/SKILL.md) |"),
+
     # ---------------------------------------------------------------- poteto-help
     ("poteto-help/SKILL.md",
      "do the work under it, and mention once that a Custom Mode keeps it on.",

@@ -2,7 +2,7 @@
 name: pstack-worker
 description: pstack's general worker for swarm workers, verifiers, trivial mechanical edits, and agents that only dispatch, poll, or pack results. Delegated by pstack skills; not meant to be picked from the agents dropdown.
 user-invocable: false
-tools: ['read', 'search', 'edit', 'execute', 'todo', 'web']
+tools: ['*']
 # /setup-pstack fills these in. Leave them out to run on the chat's current model.
 # model: '<model id from the completions in this field>'
 # reasoning-effort: medium

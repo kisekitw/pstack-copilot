@@ -8,6 +8,8 @@ disable-model-invocation: true
 ---
 # How to make a bot UI
 
+Cursor-only: this skill needs Grok Bot's routine tools (`update_state`, `SendToUser`) and a Cursor webhook URL. VS Code Copilot has no webhook routines. Say `Skipped in VS Code Copilot: make-bot-ui. It needs Grok Bot routines.` and stop. See the [adapter](../pstack-copilot-adapter/SKILL.md).
+
 Build a page the user clicks. A server on this computer POSTs JSON to a webhook routine. The bot wakes with that JSON. Keep the sender key on the server. Do not put the sender key in the browser, in chat, or in this skill.
 
 ## Create the webhook routine
