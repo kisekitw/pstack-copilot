@@ -31,7 +31,7 @@ mkdir -p "$base/skills" "$base/agents"
 
 # Skills: every ported skill plus the adapter. Same-name folders are replaced.
 n=0
-for s in $(cat "$here/port/SKILLS.txt") pstack-copilot-adapter; do
+for s in $(tr -d '\r' < "$here/port/SKILLS.txt") pstack-copilot-adapter; do
   rm -rf "${base:?}/skills/$s"
   cp -R "$here/.github/skills/$s" "$base/skills/$s"
   n=$((n+1))

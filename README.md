@@ -10,6 +10,8 @@
 
 需要 bash 與 python3（macOS、Linux、WSL 或 Git Bash）。
 
+Git for Windows（`core.autocrlf=true`）會把文字檔 checkout 成 CRLF。這個修正之前的 clone 請重新 clone，或在 repo 根目錄執行 `git rm --cached -r . && git reset --hard`，讓檔案回到 LF。
+
 ```bash
 git clone https://github.com/kisekitw/pstack-copilot.git
 cd pstack-copilot
